@@ -27,6 +27,7 @@ pub mod quick;
 pub mod recent;
 pub mod reminders;
 pub mod selection;
+pub mod selection_settings;
 pub mod server;
 pub mod shellmenu;
 pub mod targets;
@@ -1986,6 +1987,11 @@ fn setup_tray(app: &AppHandle, selection_enabled: bool) -> tauri::Result<()> {
                 let on = !state.is_enabled();
                 selection::set_enabled(app, state.inner(), on);
                 let _ = selection_item_for_event.set_checked(on);
+                // 托盘开关落到 selection.json：重启/开机自启后按最后一次选择恢复
+                let settings = app.state::<Arc<selection_settings::SelectionSettings>>();
+                if let Err(e) = settings.set_enabled(on) {
+                    eprintln!("[memTools] 保存划词悬浮开关失败: {e}");
+                }
             }
             "quit" => {
                 save_window_position(app);
@@ -2490,6 +2496,11 @@ pub fn run() {
             let deskpet_settings = Arc::new(deskpet_settings::DeskpetSettings::load(
                 config_dir.join("deskpet.json"),
             ));
+            // 划词悬浮开关：托盘菜单写入 selection.json，叠加在 config.toml 之上
+            let selection_settings = Arc::new(selection_settings::SelectionSettings::load(
+                config_dir.join("selection.json"),
+            ));
+            let selection_config = selection_settings.effective(&default_config.selection);
             let client = Arc::new(RsrsClient::new(
                 default_config.rsrs.base_url.clone(),
                 default_config.rsrs.mcp_path.clone(),
@@ -2528,9 +2539,10 @@ pub fn run() {
             deskpet.start();
             // 划词状态与图谱服务也先注册：下面要手动创建窗口，前端一加载就可能 invoke
             let selection_state = Arc::new(selection::SelectionState::new(
-                default_config.selection.enabled,
+                selection_config.enabled,
             ));
             app.manage(selection_state.clone());
+            app.manage(selection_settings.clone());
             let graph_cache = config_dir.join("graph");
             app.manage(Arc::new(graph::GraphService::new(graph_cache)));
             // tauri.conf.json 里的窗口原本由 Tauri 在 setup 之前创建，此时 AppState 还没
@@ -2638,13 +2650,13 @@ pub fn run() {
                 eprintln!("[memTools] {}", e);
             }
             // 系统托盘（常驻；窗口隐藏后仍可经托盘唤起/退出）
-            if let Err(e) = setup_tray(app.handle(), default_config.selection.enabled) {
+            if let Err(e) = setup_tray(app.handle(), selection_config.enabled) {
                 eprintln!("[memTools] 建立系统托盘失败: {e}");
             }
             // 全局划词悬浮（P8）：钩子常驻安装，enabled=false 时内部直接忽略（托盘可随时开）
             selection::start(
                 app.handle().clone(),
-                default_config.selection.clone(),
+                selection_config.clone(),
                 selection_state,
             );
             updater::cleanup(app.handle());

@@ -836,7 +836,10 @@ mod config_loading_tests {
     #[test]
     fn old_configuration_without_deskpet_section_still_loads() {
         // 旧用户配置文件没有 [deskpet]；追加在模板末尾的段去掉后仍应可解析。
-        let without_deskpet = include_str!("../config.toml")
+        // 统一换行符：Windows 的 core.autocrlf 会把模板检出为 CRLF，
+        // 直接按 "\n# ----" 切分会把上一行的 '\r' 留在末尾导致 TOML 解析失败。
+        let normalized = include_str!("../config.toml").replace("\r\n", "\n");
+        let without_deskpet = normalized
             .split("\n# ---- DeskPet 状态推送 ----")
             .next()
             .unwrap();
